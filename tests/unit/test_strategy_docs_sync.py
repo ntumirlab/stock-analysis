@@ -299,3 +299,16 @@ def test_leading_ae_new_high_threshold():
     assert float(m.group(1)) == attrs['new_high_pct'], '儀表板與策略的創新高門檻不一致'
     m = re.search(r'^_NEW_HIGH_DAYS = (\d+)$', dashboard, re.M)
     assert m and int(m.group(1)) == 480
+
+
+def test_leading_sector_dashboard_min_amount():
+    """儀表板的成交金額門檻（_MIN_AMOUNT）須與策略基底的 min_amount 一致"""
+    base = _read(os.path.join(STRATEGY_DIR, 'alan_tw_strategy_base.py'))
+    m = re.search(r'self\.min_amount = (\d+)', base)
+    assert m, '策略基底找不到 min_amount'
+    expected = int(m.group(1))
+
+    dashboard = _read(os.path.join(_ROOT, 'alan_dashboard', 'pages', 'leading_sector.py'))
+    m = re.search(r'^_MIN_AMOUNT = ([\d_]+)$', dashboard, re.M)
+    assert m, '儀表板找不到 _MIN_AMOUNT'
+    assert int(m.group(1).replace('_', '')) == expected, '儀表板與策略的成交金額門檻不一致'

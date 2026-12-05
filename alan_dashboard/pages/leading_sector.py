@@ -1,18 +1,20 @@
 """
 領先潛力族群頁面
 ================
-依六項條件篩選個股，以證交所產業分類呈現「族群家數分布」，
+依七項條件篩選個股，以證交所產業分類呈現「族群家數分布」，
 並提供 date picker 瀏覽歷史分布。
 
-篩選條件（1、4、5、6 為 AND；2 與 3 之間為 OR）：
+篩選條件（1、4、5、6、7 為 AND；2 與 3 之間為 OR）：
     1. 收盤價 >= 480 天新高 * 92%（新高取盤中最高價，非收盤新高）
     2. 營益率增 12%  + 買超排行前 40 檔
     3. 營益率增 0.1% + 買超排行前 20 檔
     4. 60 日均線乖離 < 28%
     5. 120 日均線乖離 < 45%
     6. 收盤價 <= 近 15 天最低價 * 132%
+    7. 成交金額（未還原收盤價 x 成交股數）> 3,000 萬
 
 價格一律使用還原價格（etl:adj_close / etl:adj_high / etl:adj_low），
+成交金額除外（與策略一致，以未還原的 price:收盤價 x price:成交股數 計算），
 買超排行與營益率增邏輯與 strategy_class.alan_tw_strategy_base 一致：
     - 買超排行：外資 / 投信 / 自營商 / 主力（top15 分點）四者擇一（OR 聯集），
       各以「買賣超股數 ÷ 發行股數」之 1 日 / 2 日累計 / 3 日累計
@@ -61,6 +63,8 @@ _BIAS60_MAX = 0.28
 _BIAS120_MAX = 0.45
 _LOW_RATIO_DAYS = 15
 _LOW_RATIO_MAX = 1.32
+# 流動性門檻：與 strategy_class/alan_tw_strategy_base.py 的 min_amount 一致
+_MIN_AMOUNT = 30_000_000
 _COND2 = {'op_growth': 1.12,  'top_n': 40, 'label': '營益率增12%+買超前40'}
 _COND3 = {'op_growth': 1.001, 'top_n': 20, 'label': '營益率增0.1%+買超前20'}
 
@@ -79,6 +83,7 @@ _DATASETS = {
     'adj_close': 'etl:adj_close',
     'adj_high': 'etl:adj_high',
     'adj_low': 'etl:adj_low',
+    'volume': 'price:成交股數',
     'operating_margin': 'fundamental_features:營業利益率',
     'foreign': 'institutional_investors_trading_summary:外陸資買賣超股數(不含外資自營商)',
     'trust': 'institutional_investors_trading_summary:投信買賣超股數',
@@ -92,6 +97,7 @@ _DATASETS = {
 _CONDITION_NOTE = (
     '條件：收盤 ≥ 480日高×92%｜（營益率增12%+買超前40 或 營益率增0.1%+買超前20）'
     '｜60日乖離 < 28%｜120日乖離 < 45%｜收盤 ≤ 15日低×132%（還原價）'
+    '｜成交金額 > 3,000萬'
 )
 
 
@@ -156,6 +162,7 @@ def compute_screen(inputs: dict) -> dict:
     adj_close = inputs['adj_close']
     adj_high = inputs['adj_high']
     adj_low = inputs['adj_low']
+    volume = inputs['volume']
     operating_margin = inputs['operating_margin']
 
     # 產業分類與名稱：security_categories 保留已下市股票的列（company_basic_info
@@ -178,6 +185,7 @@ def compute_screen(inputs: dict) -> dict:
     adj_close = adj_close.loc[compute_start:]
     adj_high = adj_high.loc[compute_start:]
     adj_low = adj_low.loc[compute_start:]
+    volume = volume.loc[compute_start:]
 
     # 條件 1：收盤價 >= 480 天新高 * 92%（新高取「盤中最高價」而非收盤新高；還原價；與領先潛力族群策略一致）
     high_480 = adj_high.rolling(_NEW_HIGH_DAYS).max()
@@ -212,7 +220,11 @@ def compute_screen(inputs: dict) -> dict:
     low_ratio = adj_close / adj_low.rolling(_LOW_RATIO_DAYS).min()
     cond6 = low_ratio <= _LOW_RATIO_MAX
 
-    signal = cond1 & (cond2 | cond3) & cond4 & cond5 & cond6
+    # 條件 7：成交金額門檻（與策略一致，以未還原收盤價 x 成交股數計算）
+    amount = close * volume
+    cond7 = amount > _MIN_AMOUNT
+
+    signal = cond1 & (cond2 | cond3) & cond4 & cond5 & cond6 & cond7
     # 發行股數為事件型資料（日期不限交易日），條件對齊時索引會混入非交易日，
     # 且訊號值被 ffill 帶入而價格欄為 NaN；一律鎖回實際交易日（adj_close 的索引）
     signal = signal.reindex(adj_close.index.intersection(signal.index))
@@ -236,6 +248,7 @@ def compute_screen(inputs: dict) -> dict:
             'bias60': _align(bias60),
             'bias120': _align(bias120),
             'low_ratio': _align(low_ratio),
+            'amount': _align(amount),
         },
         'industry': industry_map,
         'names': name_map,
@@ -284,6 +297,7 @@ def _stock_rows(cache: dict, date_str: str) -> list[dict]:
             'bias60': detail['bias60'].loc[date_str, sid],
             'bias120': detail['bias120'].loc[date_str, sid],
             'low_ratio': detail['low_ratio'].loc[date_str, sid],
+            'amount': detail['amount'].loc[date_str, sid],
             'matched': '、'.join(matched),
             'sources': '、'.join(s for s in _CHIP_SOURCES if s in sources),
         })
@@ -327,14 +341,16 @@ def _build_figure(date_str: str, rows: list[dict]) -> go.Figure:
             customdata=[[r['name'], r['stock_id'], f"{r['close']:.2f}",
                          f"{r['bias60']:+.1%}", f"{r['bias120']:+.1%}",
                          f"{r['high_ratio']:.1%}", f"{r['low_ratio']:.2f}",
+                         f"{r['amount'] / 1e8:.2f}",
                          r['matched'], r['sources']]],
             hovertemplate=(
                 '<b>%{customdata[0]}（%{customdata[1]}）</b><br>'
                 '收盤價(未還原)：%{customdata[2]}<br>'
                 '60日乖離：%{customdata[3]}｜120日乖離：%{customdata[4]}<br>'
                 '收盤/480日高：%{customdata[5]}｜收盤/15日低：%{customdata[6]}<br>'
-                '符合條件：%{customdata[7]}<br>'
-                '買超來源：%{customdata[8]}<extra></extra>'
+                '成交金額：%{customdata[7]} 億<br>'
+                '符合條件：%{customdata[8]}<br>'
+                '買超來源：%{customdata[9]}<extra></extra>'
             ),
             showlegend=False,
         ))
@@ -427,7 +443,8 @@ def layout():
                         'fontSize': '14px', 'fontWeight': '600',
                         'color': COLOR['text_heading'], 'margin': '4px 0 2px 8px',
                     }),
-                    html.Div('條件與各比率皆以還原價計算；收盤價欄為當日實際（未還原）收盤價',
+                    html.Div('條件與各比率皆以還原價計算（成交金額除外）；'
+                             '收盤價欄為當日實際（未還原）收盤價',
                              style={'fontSize': '11px', 'color': COLOR['text_muted'],
                                     'margin': '0 0 8px 8px'}),
                     html.Div(id='ls-stock-table'),
@@ -493,12 +510,14 @@ def update_view(picked):
             '60日乖離': f"{r['bias60']:+.1%}",
             '120日乖離': f"{r['bias120']:+.1%}",
             '收盤/15日低': f"{r['low_ratio']:.2f}",
+            '成交金額(億)': f"{r['amount'] / 1e8:.2f}",
             '符合條件': r['matched'],
             '買超來源': r['sources'],
         } for r in rows],
         columns=[{'name': c, 'id': c} for c in (
             '代號', '名稱', '類股', '收盤價(未還原)', '收盤/480日高',
-            '60日乖離', '120日乖離', '收盤/15日低', '符合條件', '買超來源')],
+            '60日乖離', '120日乖離', '收盤/15日低', '成交金額(億)',
+            '符合條件', '買超來源')],
         sort_action='native',
         style_table={'overflowX': 'auto'},
         style_cell={
