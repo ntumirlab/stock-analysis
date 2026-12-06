@@ -4,7 +4,7 @@ Alan 台股儀表板
 以 Dash Pages 整合多個儀表板頁面，共用同一端口與視覺風格：
 
     /                多空轉折模型（TAIEX K 線 + S4 分數）
-    /leading-sector  領先潛力族群（六條件篩選 + 族群家數分布）
+    /leading-sector  領先潛力族群（七條件篩選 + 族群家數分布）
 
 啟動：python -m alan_dashboard.app（於 repo 根目錄執行）
 URL : http://localhost:8052
