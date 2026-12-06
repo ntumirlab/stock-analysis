@@ -26,6 +26,7 @@ from datetime import timedelta
 
 import dash
 from dash import dcc, html, dash_table, Input, Output, State, callback, ctx
+from dash.dash_table.Format import Format, Scheme, Sign
 import dash_bootstrap_components as dbc
 import plotly.graph_objects as go
 import pandas as pd
@@ -93,6 +94,29 @@ _DATASETS = {
     'top15_sell': 'etl:broker_transactions:top15_sell',
     'security_categories': 'security_categories',
 }
+
+# 明細表欄位：數值欄存數值、顯示交給 Format，排序才會按大小
+#（DataTable 的 native 排序直接比對 data 裡的原始值，字串會變成字典序）
+_FMT_PRICE = Format(precision=2, scheme=Scheme.fixed, nully='—')
+_FMT_RATIO = Format(precision=2, scheme=Scheme.fixed, nully='—')
+_FMT_PCT = Format(precision=1, scheme=Scheme.percentage, nully='—')
+_FMT_PCT_SIGNED = Format(sign=Sign.positive, precision=1, scheme=Scheme.percentage, nully='—')
+_FMT_AMOUNT = Format(precision=2, scheme=Scheme.fixed, nully='—')
+
+# (欄位 id, 顯示名稱, 型別, 顯示格式)
+_TABLE_COLUMNS = [
+    ('stock_id', '代號', 'text', None),
+    ('name', '名稱', 'text', None),
+    ('category', '類股', 'text', None),
+    ('close', '收盤價(未還原)', 'numeric', _FMT_PRICE),
+    ('high_ratio', '收盤/480日高', 'numeric', _FMT_PCT),
+    ('bias60', '60日乖離', 'numeric', _FMT_PCT_SIGNED),
+    ('bias120', '120日乖離', 'numeric', _FMT_PCT_SIGNED),
+    ('low_ratio', '收盤/15日低', 'numeric', _FMT_RATIO),
+    ('amount_e8', '成交金額(億)', 'numeric', _FMT_AMOUNT),
+    ('matched', '符合條件', 'text', None),
+    ('sources', '買超來源', 'text', None),
+]
 
 _CONDITION_NOTE = (
     '條件：收盤 ≥ 480日高×92%｜（營益率增12%+買超前40 或 營益率增0.1%+買超前20）'
@@ -269,6 +293,11 @@ def _snap_date(cache: dict, date_str: str) -> str | None:
     return candidates[-1] if candidates else None
 
 
+def _num(v) -> float | None:
+    """轉為 float；缺值回傳 None，交給 Format 的 nully 顯示為「—」。"""
+    return None if pd.isna(v) else float(v)
+
+
 def _stock_rows(cache: dict, date_str: str) -> list[dict]:
     """整理指定交易日入選個股的明細（依類股家數多寡排序）。"""
     signal = cache['signal']
@@ -288,16 +317,17 @@ def _stock_rows(cache: dict, date_str: str) -> list[dict]:
             sources |= {s for s in _CHIP_SOURCES if bool(cache['src20'][s].loc[date_str, sid])}
 
         detail = cache['detail']
+        amount = detail['amount'].loc[date_str, sid]
         rows.append({
             'stock_id': sid,
             'name': cache['names'].get(sid, sid),
             'category': category,
-            'close': detail['close'].loc[date_str, sid],
-            'high_ratio': detail['high_ratio'].loc[date_str, sid],
-            'bias60': detail['bias60'].loc[date_str, sid],
-            'bias120': detail['bias120'].loc[date_str, sid],
-            'low_ratio': detail['low_ratio'].loc[date_str, sid],
-            'amount': detail['amount'].loc[date_str, sid],
+            'close': _num(detail['close'].loc[date_str, sid]),
+            'high_ratio': _num(detail['high_ratio'].loc[date_str, sid]),
+            'bias60': _num(detail['bias60'].loc[date_str, sid]),
+            'bias120': _num(detail['bias120'].loc[date_str, sid]),
+            'low_ratio': _num(detail['low_ratio'].loc[date_str, sid]),
+            'amount_e8': _num(amount / 1e8 if pd.notna(amount) else amount),
             'matched': '、'.join(matched),
             'sources': '、'.join(s for s in _CHIP_SOURCES if s in sources),
         })
@@ -306,6 +336,11 @@ def _stock_rows(cache: dict, date_str: str) -> list[dict]:
     counts = pd.Series([r['category'] for r in rows]).value_counts()
     rows.sort(key=lambda r: (-counts[r['category']], r['category'], r['stock_id']))
     return rows
+
+
+def _fmt(v, spec: str) -> str:
+    """hover 文字用的格式化（表格欄位由 DataTable 的 Format 負責）。"""
+    return '—' if v is None else format(v, spec)
 
 
 def _build_figure(date_str: str, rows: list[dict]) -> go.Figure:
@@ -338,10 +373,10 @@ def _build_figure(date_str: str, rows: list[dict]) -> go.Figure:
             textfont={'color': 'white', 'size': 13, 'family': FONT},
             marker={'color': day_colors[cat],
                     'line': {'color': 'white', 'width': 2}},
-            customdata=[[r['name'], r['stock_id'], f"{r['close']:.2f}",
-                         f"{r['bias60']:+.1%}", f"{r['bias120']:+.1%}",
-                         f"{r['high_ratio']:.1%}", f"{r['low_ratio']:.2f}",
-                         f"{r['amount'] / 1e8:.2f}",
+            customdata=[[r['name'], r['stock_id'], _fmt(r['close'], '.2f'),
+                         _fmt(r['bias60'], '+.1%'), _fmt(r['bias120'], '+.1%'),
+                         _fmt(r['high_ratio'], '.1%'), _fmt(r['low_ratio'], '.2f'),
+                         _fmt(r['amount_e8'], '.2f'),
                          r['matched'], r['sources']]],
             hovertemplate=(
                 '<b>%{customdata[0]}（%{customdata[1]}）</b><br>'
@@ -500,24 +535,16 @@ def update_view(picked):
     kpi_groups = kpi_card('類股族群數', f'{n_groups} 個',
                           subtitle='依證交所產業分類')
 
+    columns = []
+    for cid, name, ctype, fmt in _TABLE_COLUMNS:
+        col = {'name': name, 'id': cid, 'type': ctype}
+        if fmt is not None:
+            col['format'] = fmt
+        columns.append(col)
+
     table = dash_table.DataTable(
-        data=[{
-            '代號': r['stock_id'],
-            '名稱': r['name'],
-            '類股': r['category'],
-            '收盤價(未還原)': f"{r['close']:.2f}",
-            '收盤/480日高': f"{r['high_ratio']:.1%}",
-            '60日乖離': f"{r['bias60']:+.1%}",
-            '120日乖離': f"{r['bias120']:+.1%}",
-            '收盤/15日低': f"{r['low_ratio']:.2f}",
-            '成交金額(億)': f"{r['amount'] / 1e8:.2f}",
-            '符合條件': r['matched'],
-            '買超來源': r['sources'],
-        } for r in rows],
-        columns=[{'name': c, 'id': c} for c in (
-            '代號', '名稱', '類股', '收盤價(未還原)', '收盤/480日高',
-            '60日乖離', '120日乖離', '收盤/15日低', '成交金額(億)',
-            '符合條件', '買超來源')],
+        data=rows,
+        columns=columns,
         sort_action='native',
         style_table={'overflowX': 'auto'},
         style_cell={

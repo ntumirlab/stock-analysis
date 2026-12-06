@@ -151,11 +151,13 @@ def _signed(v) -> str:
 _FMT_SIGNED = Format(sign=Sign.positive, precision=0, scheme=Scheme.fixed, nully='—')
 _FMT_INDEX  = Format(group=True, precision=0, scheme=Scheme.fixed)
 _FMT_PCT    = Format(precision=1, scheme=Scheme.fixed, nully='—').symbol(Symbol.yes).symbol_suffix('%')
+_FMT_DI     = Format(precision=1, scheme=Scheme.fixed, nully='—')
 # (欄位 id, 顯示名稱, 型別)：numeric 欄以數值排序、由 Format 負責顯示；text 欄為字串
 _DETAIL_COLUMNS = [
     ('date', '日期', 'text'), ('close', '收盤指數', 'numeric'),
     ('ma_above', '站上均線', 'text'), ('kd', 'KD', 'text'), ('ma_score', '均線分', 'numeric'),
-    ('di_vals', '+DI / −DI', 'text'), ('di_score', 'DMI分', 'numeric'),
+    ('plus_di', '+DI', 'numeric'), ('minus_di', '−DI', 'numeric'),
+    ('di_score', 'DMI分', 'numeric'),
     ('subtotal', '小計', 'numeric'),
     ('dif', 'DIF', 'text'), ('macd', 'MACD', 'text'),
     ('breadth_diff', '現貨檔數差', 'numeric'), ('breadth_score', '現貨分', 'numeric'),
@@ -163,6 +165,7 @@ _DETAIL_COLUMNS = [
     ('total', '總分', 'numeric'), ('signal', '訊號', 'text'),
 ]
 _PCT_COLUMNS = ['pcr_near', 'pcr_far']
+_DI_COLUMNS = ['plus_di', 'minus_di']
 _SIGNED_NUMERIC = ['ma_score', 'di_score', 'subtotal', 'breadth_diff', 'breadth_score', 'options_score', 'total']
 _ARROW_COLUMNS = ['dif', 'macd']  # 內容如「↑ +1」「↓ -1」「↑ 0」，依 +/- 著色
 
@@ -182,7 +185,8 @@ def _kd_cell(k_dir: int, d_dir: int) -> str:
     return f'K{_DIR_SYMBOL[int(k_dir)]} D{_DIR_SYMBOL[int(d_dir)]}'
 
 
-def _pct_or_none(v) -> float | None:
+def _num_or_none(v) -> float | None:
+    """轉為 float；缺值回傳 None，交給 Format 的 nully 顯示為「—」。"""
     return None if pd.isna(v) else float(v)
 
 
@@ -198,7 +202,8 @@ def _detail_rows(comp: pd.DataFrame, exit_below: int, long_above: int) -> list[d
             'ma_above': '·'.join(above) if above else '—',
             'kd': _kd_cell(r['k_dir'], r['d_dir']),
             'ma_score': int(r['ma_score']),
-            'di_vals': f"{r['plus_di']:.1f} / {r['minus_di']:.1f}",
+            'plus_di': _num_or_none(r['plus_di']),
+            'minus_di': _num_or_none(r['minus_di']),
             'di_score': int(r['di_score']),
             'subtotal': int(r['subtotal']),
             'dif': _arrow(r['dif_dir'], r['dif_score']),
@@ -206,8 +211,8 @@ def _detail_rows(comp: pd.DataFrame, exit_below: int, long_above: int) -> list[d
             'breadth_diff': None if pd.isna(r['breadth_diff']) else int(r['breadth_diff']),
             'breadth_score': int(r['breadth_score']),
             'total': int(r['total']),
-            'pcr_near': _pct_or_none(r['pcr_near']),
-            'pcr_far': _pct_or_none(r['pcr_far']),
+            'pcr_near': _num_or_none(r['pcr_near']),
+            'pcr_far': _num_or_none(r['pcr_far']),
             'options_score': int(r['options_score']),
             'signal': f'{emoji} {sig_text}',
         })
@@ -246,6 +251,8 @@ def _detail_table(comp: pd.DataFrame, exit_below: int, long_above: int) -> dash_
             col['format'] = _FMT_INDEX
         elif cid in _PCT_COLUMNS:
             col['format'] = _FMT_PCT
+        elif cid in _DI_COLUMNS:
+            col['format'] = _FMT_DI
         columns.append(col)
     return dash_table.DataTable(
         data=_detail_rows(comp, exit_below, long_above),
