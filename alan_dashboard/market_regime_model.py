@@ -333,7 +333,8 @@ def trade_signals(comp: pd.DataFrame) -> pd.DataFrame:
 
     - 買進 = 分數買 且（現貨買 或 選擇權買）且 技術面向上
     - 賣出 = （分數賣 或 現貨賣 或 選擇權賣）且 技術面向下
-    - holding：買進日起為 1、賣出日起為 0，其餘沿用前一日；現貨檔數差尚無值的日期（名單未開始）不判定，為 NaN
+    - holding：買進日起為 1、賣出日起為 0，其餘沿用前一日；現貨檔數差尚無值的日期（名單未開始）不判定，為 NaN；
+      完全沒有現貨檔數差時整段為 NaN
     - entry／exit：狀態由空手翻成持有／由持有翻成空手的那一天（連續成立的買進／賣出條件只有第一天算）
 
     回傳欄位：score_buy, score_sell, breadth_buy, breadth_sell, options_buy, options_sell,
@@ -361,14 +362,15 @@ def trade_signals(comp: pd.DataFrame) -> pd.DataFrame:
     holding = pd.Series(float('nan'), index=comp.index)
     holding[buy] = 1.0
     holding[sell] = 0.0
-    # 與回測一樣從現貨檔數差有值的第一天空手起算；之前的日子不判定（儀表板只算最近一年多的檔數差）
+    # 與回測一樣從現貨檔數差有值的第一天空手起算；之前的日子不判定。
+    # 現貨檔數差完全沒有值（資料未載入）時整段不判定，全為 NaN，不會只靠分數與選擇權進出場
     first_valid = bdiff.first_valid_index()
     if first_valid is not None:
         holding.loc[holding.index < first_valid] = float('nan')
         holding = holding.ffill()
         holding.loc[first_valid:] = holding.loc[first_valid:].fillna(0.0)
     else:
-        holding = holding.ffill().fillna(0.0)
+        holding[:] = float('nan')
     # 進場日／出場日：狀態實際翻轉的那一天（已持有時再出現買進條件不算進場）
     prev = holding.shift(1)
     entry = (holding == 1.0) & (prev != 1.0)

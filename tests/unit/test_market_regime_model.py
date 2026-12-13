@@ -231,3 +231,10 @@ def test_trade_signals_state_undefined_before_breadth_starts():
     assert sig['holding'].isna().tolist() == [True, True, True, False, False, False]  # 檔數差開始前不判定
     assert sig['holding'].iloc[3:].tolist() == [1.0, 1.0, 1.0]
     assert sig['entry'].tolist() == [False, False, False, True, False, False]  # 從有檔數差的第一天空手起算
+
+
+def test_trade_signals_state_undefined_without_any_breadth():
+    comp = _comp(4, total=5, breadth_diff=np.nan, pcr_near=[120.0] * 4, pcr_far=[100.0] * 4)
+    sig = trade_signals(comp)
+    assert sig['buy'].all()  # 條件本身成立（選擇權撐住）
+    assert sig['holding'].isna().all() and not sig['entry'].any() and not sig['exit'].any()  # 但不判定狀態
