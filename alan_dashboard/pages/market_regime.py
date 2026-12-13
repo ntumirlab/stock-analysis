@@ -24,8 +24,8 @@ from finlab import data
 
 from alan_dashboard.cache import PageCache, REFRESH_LABEL
 from alan_dashboard.market_regime_model import (
-    BREADTH_BUY, BREADTH_SELL, BREADTH_THRESHOLD, MA_WINDOWS, PCR_FAR_SHORT, PCR_NEAR_LONG, PCR_NEAR_SHORT,
-    PCR_NEAR_STRONG, PCR_TRADE, SCORE_BUY, SCORE_SELL, TOP_N,
+    BREADTH_BUY, BREADTH_SELL, BREADTH_THRESHOLD, PCR_FAR_SHORT, PCR_NEAR_LONG, PCR_NEAR_SHORT, PCR_NEAR_STRONG,
+    PCR_TRADE, SCORE_BUY, SCORE_SELL, TOP_N,
     compute_components, listed_common_stocks, ma_direction_breadth, top_n_membership, trade_signals,
     txo_put_call_ratio,
 )
@@ -50,9 +50,6 @@ _PERIOD_DAYS = {
     '6M': 180, '1Y': 365,
 }
 _DEFAULT_PERIOD = '2M'
-# 現貨檔數差只需要顯示範圍（最長 1Y）加 MA20 暖身；個股還原價先截到這段再算 rolling，省時間與記憶體。
-# 成分股模擬仍用全歷史市值（緩衝規則有路徑依賴，截短會改變名單）。
-_BREADTH_HISTORY_DAYS = max(_PERIOD_DAYS.values()) + 60
 
 # 市場設定：分數、3 日線、OSC、KD 都以該市場自身的 K 線計算；現貨檔數差與選擇權 P/C 兩個市場共用。
 # dmi：DMI 分的高／中／低門檻（指數與 ETF 波動不同，門檻不同）
@@ -102,14 +99,14 @@ def _load_inputs() -> dict:
 
 
 def _tw_top150_breadth(inputs: dict) -> pd.Series:
-    """台灣50 + 台灣中型100（以市值前 150、季度審核與緩衝規則模擬）三線同向檔數差（還原價）。"""
+    """台灣50 + 台灣中型100（以市值前 150、季度審核與緩衝規則模擬）三線同向檔數差（還原價）。
+
+    與其他指標、回測腳本一樣用全歷史算（約 0.4 秒）：成分名單從 2007 年第一次審核才開始，
+    之前檔數差為無值，均線暖身期落在名單開始之前，不會產生假的 0。
+    """
     universe = listed_common_stocks(inputs['categories'])
     membership = top_n_membership(inputs['market_value'], universe, n=TOP_N)
-    adj_close = inputs['adj_close']
-    recent = adj_close.loc[adj_close.index[-1] - timedelta(days=_BREADTH_HISTORY_DAYS):]
-    # 截短後最前面 20 個交易日 MA20 還算不出來，三線方向全為「不成立」、檔數差會變成假的 0
-    #（0 > −5 會被當成現貨買進成立），所以把暖身期裁掉，只留真正算得出來的日期
-    return ma_direction_breadth(recent, membership).iloc[max(MA_WINDOWS):]
+    return ma_direction_breadth(inputs['adj_close'], membership)
 
 
 def _build(inputs: dict) -> dict:
