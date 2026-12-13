@@ -219,6 +219,10 @@ def test_trade_signals_grouping_boundaries_and_state():
     assert sig['entry'].tolist() == [i in (2, 11) for i in range(12)]
     assert sig['exit'].tolist() == [i == 6 for i in range(12)]
     assert sig['holding'].tolist() == [0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1]
+    # 成交在次一交易日：部位從第 3 天到第 6 天（賣出訊號日的次日賣掉），買賣成交日各往後一天
+    assert sig['position'].iloc[1:].tolist() == [0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0]
+    assert sig['entry_day'].tolist() == [i == 3 for i in range(12)]
+    assert sig['exit_day'].tolist() == [i == 7 for i in range(12)]
     assert sig['kd_dir_tech'].iloc[9] == 0 and sig['options_sell'].iloc[9]  # K == D 只擋在技術面
     assert sig['tech'].tolist() == [1, 1, 1, 0, 1, -1, -1, -1, -1, 0, -1, 1]
 

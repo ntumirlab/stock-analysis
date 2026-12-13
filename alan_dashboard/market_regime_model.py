@@ -336,9 +336,11 @@ def trade_signals(comp: pd.DataFrame) -> pd.DataFrame:
     - holding：買進日起為 1、賣出日起為 0，其餘沿用前一日；現貨檔數差尚無值的日期（名單未開始）不判定，為 NaN；
       完全沒有現貨檔數差時整段為 NaN
     - entry／exit：狀態由空手翻成持有／由持有翻成空手的那一天（連續成立的買進／賣出條件只有第一天算）
+    - position／entry_day／exit_day：以上三者往後推一個交易日，即實際成交的部位與買賣日（訊號日收盤成立、次日成交）
 
     回傳欄位：score_buy, score_sell, breadth_buy, breadth_sell, options_buy, options_sell,
-    kd_dir_tech（K > D 且 K↑ 為 +1、K < D 且 K↓ 為 −1）, tech, buy, sell, holding, entry, exit
+    kd_dir_tech（K > D 且 K↑ 為 +1、K < D 且 K↓ 為 −1）, tech, buy, sell, holding, entry, exit,
+    position, entry_day, exit_day
     """
     total, bdiff = comp['total'], comp['breadth_diff']
     near, far = comp['pcr_near'], comp['pcr_far']
@@ -371,10 +373,14 @@ def trade_signals(comp: pd.DataFrame) -> pd.DataFrame:
         holding.loc[first_valid:] = holding.loc[first_valid:].fillna(0.0)
     else:
         holding[:] = float('nan')
-    # 進場日／出場日：狀態實際翻轉的那一天（已持有時再出現買進條件不算進場）
+    # 進場／出場訊號日：狀態實際翻轉的那一天（已持有時再出現買進條件不算）
     prev = holding.shift(1)
     entry = (holding == 1.0) & (prev != 1.0)
     exit_ = (holding == 0.0) & (prev == 1.0)
+    # 成交在訊號日的次一交易日：position 為當天收盤時是否有部位（買進成交日起、到賣出成交日前一天），
+    # entry_day／exit_day 為實際買進、賣出的那一天
+    position = holding.shift(1)
+    entry_day, exit_day = entry.shift(1, fill_value=False), exit_.shift(1, fill_value=False)
 
     return pd.DataFrame({
         'score_buy': score_buy, 'score_sell': score_sell,
@@ -382,4 +388,5 @@ def trade_signals(comp: pd.DataFrame) -> pd.DataFrame:
         'options_buy': options_buy, 'options_sell': options_sell,
         'kd_dir_tech': kd_tech, 'tech': tech,
         'buy': buy, 'sell': sell, 'holding': holding, 'entry': entry, 'exit': exit_,
+        'position': position, 'entry_day': entry_day, 'exit_day': exit_day,
     })

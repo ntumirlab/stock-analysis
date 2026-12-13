@@ -141,6 +141,7 @@ _SIGNAL_TEXT = {1: '🔴 買進', -1: '🟢 賣出', 0: ''}
 # 條件成立但狀態沒變（已持有時再買、已空手時再賣）
 _SIGNAL_SAME_TEXT = {1: '買進（已持有）', -1: '賣出（已空手）', 0: ''}
 _STATE_TEXT = {1.0: '持有', 0.0: '空手'}
+_STATE_TRADE_TEXT = {1.0: '持有（今日買進）', 0.0: '空手（今日賣出）'}
 
 
 def _cond(buy: bool, sell: bool) -> int:
@@ -176,8 +177,11 @@ def _int_or_none(v) -> int | None:
     return None if pd.isna(v) else int(v)
 
 
-def _state_text(h) -> str:
-    return _STATE_TEXT.get(h, '—')
+def _state_text(row) -> str:
+    """狀態欄：當天收盤時的部位；買進／賣出成交當天另外標出。"""
+    if row['entry_day'] or row['exit_day']:
+        return _STATE_TRADE_TEXT[row['position']]
+    return _STATE_TEXT.get(row['position'], '—')
 
 
 def _signal_of(row) -> int:
@@ -251,7 +255,7 @@ def _signal_rows(comp: pd.DataFrame, sig: pd.DataFrame) -> list[dict]:
             'kd': _kd_tech_cell(r['k'], r['d'], r['k_dir']),
             'tech': _TECH_TEXT[int(s['tech'])],
             'signal': _signal_text(s),
-            'state': _state_text(s['holding']),
+            'state': _state_text(s),
         })
     return rows
 
@@ -284,8 +288,9 @@ def _signal_table(comp: pd.DataFrame, sig: pd.DataFrame, market: str) -> dash_ta
         {'if': {'filter_query': '{signal} contains "🟢"', 'column_id': 'signal'}, **sell_style},
         {'if': {'filter_query': '{signal} contains "已"', 'column_id': 'signal'},
          'color': COLOR['text_muted'], 'fontSize': '11px'},
-        {'if': {'filter_query': '{state} = "持有"', 'column_id': 'state'},
+        {'if': {'filter_query': '{state} contains "持有"', 'column_id': 'state'},
          'backgroundColor': _C['hold_band'], **buy_style},
+        {'if': {'filter_query': '{state} contains "賣出"', 'column_id': 'state'}, **sell_style},
     ]
     columns = []
     for cid, name, ctype in _SIGNAL_COLUMNS:
@@ -390,7 +395,7 @@ def _detail_table(comp: pd.DataFrame, market: str) -> dash_table.DataTable:
 
 _ROW_HEIGHTS = [0.40, 0.16, 0.14, 0.16, 0.14]
 _PANEL_TITLES = (
-    '{title}（底色 = 持有期間；▲ 進場日、▼ 出場日，為收盤訊號、次一交易日成交）',
+    '{title}（底色 = 持有期間；▲ 買進成交日、▼ 賣出成交日，為前一日收盤訊號的次一交易日）',
     f'分數（買 > {_signed(SCORE_BUY)}、賣 < {_signed(SCORE_SELL)}）',
     f'現貨檔數差（買 > {_signed(BREADTH_BUY)}、賣 < {_signed(BREADTH_SELL)}）',
     f'選擇權未平倉 P/C（買：當月 > {PCR_TRADE}% 且 當月 > 遠月、賣：當月 < {PCR_TRADE}%）',
@@ -417,9 +422,9 @@ def _threshold_lines(fig: go.Figure, row: int, *lines) -> None:
                       annotation_font_size=10, annotation_font_color=COLOR['text_muted'])
 
 
-def _holding_runs(holding: pd.Series) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
-    """期間內 holding == 1 的連續區段 [(起日, 迄日), ...]（期間開始前已持有者從期間第一天起算）。"""
-    held = holding == 1.0
+def _holding_runs(sig: pd.DataFrame) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """期間內有部位的連續區段 [(買進成交日, 賣出成交日), ...]（期間開始前已持有者從期間第一天起算）。"""
+    held = (sig['position'] == 1.0) | sig['exit_day']  # 賣出當天仍持有到成交，底色框到那天
     runs, start = [], None
     for d, h in held.items():
         if h and start is None:
@@ -429,7 +434,7 @@ def _holding_runs(holding: pd.Series) -> list[tuple[pd.Timestamp, pd.Timestamp]]
             start = None
         prev = d
     if start is not None:
-        runs.append((start, holding.index[-1]))
+        runs.append((start, sig.index[-1]))
     return runs
 
 
@@ -454,16 +459,16 @@ def _figure(ohlc_df: pd.DataFrame, comp: pd.DataFrame, sig: pd.DataFrame, title:
         showlegend=False,
     ), row=1, col=1)
     pad = (ohlc_df['high'] - ohlc_df['low']).mean() * 0.8
-    buy_days, sell_days = sig.index[sig['entry']], sig.index[sig['exit']]
+    buy_days, sell_days = sig.index[sig['entry_day']], sig.index[sig['exit_day']]
     fig.add_trace(go.Scatter(
         x=buy_days, y=ohlc_df.loc[buy_days, 'low'] - pad, mode='markers', name='買進訊號',
         marker=dict(symbol='triangle-up', size=12, color=_C['buy'], line=dict(width=1, color='white')),
-        hovertemplate='🔴 進場日<extra></extra>', showlegend=False,
+        hovertemplate='🔴 買進成交<extra></extra>', showlegend=False,
     ), row=1, col=1)
     fig.add_trace(go.Scatter(
         x=sell_days, y=ohlc_df.loc[sell_days, 'high'] + pad, mode='markers', name='賣出訊號',
         marker=dict(symbol='triangle-down', size=12, color=_C['sell'], line=dict(width=1, color='white')),
-        hovertemplate='🟢 出場日<extra></extra>', showlegend=False,
+        hovertemplate='🟢 賣出成交<extra></extra>', showlegend=False,
     ), row=1, col=1)
 
     # Row 2: 分數柱（hover 顯示各項分數）
@@ -514,7 +519,7 @@ def _figure(ohlc_df: pd.DataFrame, comp: pd.DataFrame, sig: pd.DataFrame, title:
 
     # 持有底色貫穿五個面板：add_vrect(row='all') 只加到已經有 trace 的子圖，所以要等五個面板都畫完才加
     half_day = timedelta(hours=12)
-    for start, end in _holding_runs(sig['holding']):
+    for start, end in _holding_runs(sig):
         fig.add_vrect(x0=start - half_day, x1=end + half_day, row='all', col=1,
                       fillcolor=_C['hold_band'], line_width=0, layer='below')
 
@@ -659,8 +664,8 @@ layout = html.Div([
 # ── Callbacks ──────────────────────────────────────────────────────────────────
 
 def _state_card(sig_all: pd.DataFrame) -> dbc.Card:
-    """目前狀態卡：持有中／空手，以及這個狀態從哪一天開始、持續幾個交易日。"""
-    holding = sig_all['holding'].dropna()
+    """目前狀態卡：持有中／空手（以成交日計），以及這個狀態從哪一天開始、持續幾個交易日。"""
+    holding = sig_all['position'].dropna()
     if holding.empty:
         return kpi_card('目前狀態', '—', subtitle='尚無現貨資料，無法判定')
     cur = holding.iloc[-1]
@@ -670,7 +675,7 @@ def _state_card(sig_all: pd.DataFrame) -> dbc.Card:
     n_days = len(holding) - since_idx
     label = '持有中' if cur == 1.0 else '空手'
     return kpi_card('目前狀態', f'{"🔴" if cur == 1.0 else "⚪"} {label}',
-                    subtitle=f'自 {since:%Y-%m-%d} 起（{n_days} 個交易日）｜持有 = 底色區間')
+                    subtitle=f'自 {since:%Y-%m-%d} 起（{n_days} 個交易日，以成交日計）｜持有 = 底色區間')
 
 
 def _signal_card(last: pd.Series) -> dbc.Card:
