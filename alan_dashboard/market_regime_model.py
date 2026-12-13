@@ -380,6 +380,8 @@ def trade_signals(comp: pd.DataFrame) -> pd.DataFrame:
     # 成交在訊號日的次一交易日：position 為當天收盤時是否有部位（買進成交日起、到賣出成交日前一天），
     # entry_day／exit_day 為實際買進、賣出的那一天
     position = holding.shift(1)
+    if first_valid is not None:
+        position.loc[first_valid] = 0.0  # 起算第一天前一日沒狀態，部位視為空手（空手起跑）
     entry_day, exit_day = entry.shift(1, fill_value=False), exit_.shift(1, fill_value=False)
 
     return pd.DataFrame({
