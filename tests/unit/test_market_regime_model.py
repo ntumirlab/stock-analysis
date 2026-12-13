@@ -9,7 +9,7 @@ import pandas as pd
 from alan_dashboard.market_regime_model import (
     _direction,
     breadth_score, listed_common_stocks, ma_direction_breadth, ma_score, review_schedule, top_n_membership,
-    options_score, txo_put_call_ratio,
+    options_score, trade_signals, txo_put_call_ratio,
 )
 
 
@@ -178,3 +178,56 @@ def test_options_score_rules_accumulate_and_ignore_missing():
     # 當月無值：只有遠月條件且遠月 > NaN 不成立 → 0；
     # 遠月無值：當月 130 的 >120 條件需 >遠月、與 NaN 比較不成立 → 0；當月 145 的 >140 條件不看遠月 → +1
     assert options_score(near, far).tolist() == [1, -1, 2, 0, -1, -1, -1, 0, 0, 0, 1]
+
+
+# ── 買賣訊號（情境二） ─────────────────────────────────────────────────────────
+
+def _comp(n: int, **cols) -> pd.DataFrame:
+    """合成 compute_components 的輸出：預設分數 0、檔數差 0、無 P/C、K > D 且全部向上；cols 覆寫個別欄位（list 長度 n）。"""
+    base = {'total': 0, 'breadth_diff': 0.0, 'pcr_near': np.nan, 'pcr_far': np.nan,
+            'k': 50.0, 'd': 40.0, 'k_dir': 1, 'ma3_dir': 1, 'osc_dir': 1}
+    df = pd.DataFrame({c: [v] * n for c, v in base.items()}, index=pd.bdate_range('2026-01-05', periods=n))
+    for c, v in cols.items():
+        df[c] = v
+    return df
+
+
+def test_trade_signals_grouping_boundaries_and_state():
+    tech_dn = {'k': 30.0, 'd': 40.0, 'k_dir': -1, 'ma3_dir': -1, 'osc_dir': -1}
+    rows = [
+        {'total': 1, 'breadth_diff': 10},                                    # 0 分數 = +1 不算 > +1：不買
+        {'total': 2, 'breadth_diff': -5},                                    # 1 現貨 = −5 不算 > −5、無 P/C：不買
+        {'total': 2, 'breadth_diff': -5, 'pcr_near': 120, 'pcr_far': 100},   # 2 選擇權成立（或）：買、進場
+        {'total': 2, 'breadth_diff': 10, 'osc_dir': 0},                      # 3 技術面未同向：不買，狀態沿用（持有）
+        {'total': 2, 'breadth_diff': 10},                                    # 4 再買：不算第二次進場
+        {'total': -4, 'pcr_near': 110, **tech_dn},                           # 5 分數 = −4 不算 < −4、其他維度未成立：不賣
+        {'total': -5, **tech_dn},                                            # 6 分數賣（或）：賣、出場
+        {'total': -5, **tech_dn},                                            # 7 再賣：不算第二次出場
+        {'breadth_diff': -30, **tech_dn},                                    # 8 現貨賣（或）：賣
+        {'pcr_near': 90, 'pcr_far': 80, **tech_dn, 'k': 40.0},              # 9 K == D：技術面不算向下，不賣
+        {'pcr_near': 90, 'pcr_far': 80, **tech_dn},                          # 10 選擇權賣（或）：賣
+        {'total': 5, 'breadth_diff': 10},                                    # 11 買、進場
+    ]
+    comp = _comp(len(rows))
+    for i, r in enumerate(rows):
+        for c, v in r.items():
+            comp.iloc[i, comp.columns.get_loc(c)] = v
+    sig = trade_signals(comp)
+
+    assert sig['buy'].tolist() == [i in (2, 4, 11) for i in range(12)]
+    assert sig['sell'].tolist() == [i in (6, 7, 8, 10) for i in range(12)]
+    assert sig['entry'].tolist() == [i in (2, 11) for i in range(12)]
+    assert sig['exit'].tolist() == [i == 6 for i in range(12)]
+    assert sig['holding'].tolist() == [0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1]
+    assert sig['kd_dir_tech'].iloc[9] == 0 and sig['options_sell'].iloc[9]  # K == D 只擋在技術面
+    assert sig['tech'].tolist() == [1, 1, 1, 0, 1, -1, -1, -1, -1, 0, -1, 1]
+
+
+def test_trade_signals_state_undefined_before_breadth_starts():
+    comp = _comp(6, total=5, breadth_diff=[np.nan, np.nan, np.nan, 0.0, 0.0, 0.0],
+                 pcr_near=[120.0] * 6, pcr_far=[100.0] * 6)
+    sig = trade_signals(comp)
+    assert sig['buy'].tolist() == [True] * 6  # 選擇權撐住買進條件，前三天也成立
+    assert sig['holding'].isna().tolist() == [True, True, True, False, False, False]  # 檔數差開始前不判定
+    assert sig['holding'].iloc[3:].tolist() == [1.0, 1.0, 1.0]
+    assert sig['entry'].tolist() == [False, False, False, True, False, False]  # 從有檔數差的第一天空手起算

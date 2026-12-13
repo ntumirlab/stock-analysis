@@ -349,8 +349,8 @@ def trade_signals(comp: pd.DataFrame) -> pd.DataFrame:
     breadth_buy, breadth_sell = _b(bdiff > BREADTH_BUY), _b(bdiff < BREADTH_SELL)
     options_buy, options_sell = _b((near > PCR_TRADE) & (near > far)), _b(near < PCR_TRADE)
 
-    k_dir, k_above = comp['k_dir'], comp['k'] > comp['d']
-    kd_tech = ((k_above) & (k_dir == 1)).astype(int) - ((~k_above) & (k_dir == -1)).astype(int)
+    k_dir, k_above, k_below = comp['k_dir'], comp['k'] > comp['d'], comp['k'] < comp['d']
+    kd_tech = (k_above & (k_dir == 1)).astype(int) - (k_below & (k_dir == -1)).astype(int)  # K == D 兩邊都不成立
     up = (comp['ma3_dir'] == 1) & (comp['osc_dir'] == 1) & (kd_tech == 1)
     down = (comp['ma3_dir'] == -1) & (comp['osc_dir'] == -1) & (kd_tech == -1)
     tech = up.astype(int) - down.astype(int)

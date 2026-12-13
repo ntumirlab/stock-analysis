@@ -24,8 +24,8 @@ from finlab import data
 
 from alan_dashboard.cache import PageCache, REFRESH_LABEL
 from alan_dashboard.market_regime_model import (
-    BREADTH_BUY, BREADTH_SELL, BREADTH_THRESHOLD, PCR_FAR_SHORT, PCR_NEAR_LONG, PCR_NEAR_SHORT, PCR_NEAR_STRONG,
-    PCR_TRADE, SCORE_BUY, SCORE_SELL, TOP_N,
+    BREADTH_BUY, BREADTH_SELL, BREADTH_THRESHOLD, MA_WINDOWS, PCR_FAR_SHORT, PCR_NEAR_LONG, PCR_NEAR_SHORT,
+    PCR_NEAR_STRONG, PCR_TRADE, SCORE_BUY, SCORE_SELL, TOP_N,
     compute_components, listed_common_stocks, ma_direction_breadth, top_n_membership, trade_signals,
     txo_put_call_ratio,
 )
@@ -107,7 +107,9 @@ def _tw_top150_breadth(inputs: dict) -> pd.Series:
     membership = top_n_membership(inputs['market_value'], universe, n=TOP_N)
     adj_close = inputs['adj_close']
     recent = adj_close.loc[adj_close.index[-1] - timedelta(days=_BREADTH_HISTORY_DAYS):]
-    return ma_direction_breadth(recent, membership)
+    # 截短後最前面 20 個交易日 MA20 還算不出來，三線方向全為「不成立」、檔數差會變成假的 0
+    #（0 > −5 會被當成現貨買進成立），所以把暖身期裁掉，只留真正算得出來的日期
+    return ma_direction_breadth(recent, membership).iloc[max(MA_WINDOWS):]
 
 
 def _build(inputs: dict) -> dict:
@@ -466,10 +468,6 @@ def _figure(ohlc_df: pd.DataFrame, comp: pd.DataFrame, sig: pd.DataFrame, title:
         marker=dict(symbol='triangle-down', size=12, color=_C['sell'], line=dict(width=1, color='white')),
         hovertemplate='🟢 出場日<extra></extra>', showlegend=False,
     ), row=1, col=1)
-    half_day = timedelta(hours=12)
-    for start, end in _holding_runs(sig['holding']):
-        fig.add_vrect(x0=start - half_day, x1=end + half_day, row='all', col=1,
-                      fillcolor=_C['hold_band'], line_width=0, layer='below')
 
     # Row 2: 分數柱（hover 顯示各項分數）
     fig.add_trace(go.Bar(
@@ -516,6 +514,12 @@ def _figure(ohlc_df: pd.DataFrame, comp: pd.DataFrame, sig: pd.DataFrame, title:
         colorscale=_TECH_COLORSCALE, zmin=-1, zmax=1, showscale=False, xgap=1, ygap=2,
         hovertemplate='%{text}<extra></extra>', name='技術面',
     ), row=5, col=1)
+
+    # 持有底色貫穿五個面板：add_vrect(row='all') 只加到已經有 trace 的子圖，所以要等五個面板都畫完才加
+    half_day = timedelta(hours=12)
+    for start, end in _holding_runs(sig['holding']):
+        fig.add_vrect(x0=start - half_day, x1=end + half_day, row='all', col=1,
+                      fillcolor=_C['hold_band'], line_width=0, layer='below')
 
     # Layout
     fig.update_layout(
