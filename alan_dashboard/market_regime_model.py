@@ -19,6 +19,12 @@
 
 MACD 與 KD 採 strategy_class 的台股自訂算法（taiwan_macd：加權收盤價 (H+L+2C)/4；
 taiwan_kd_fast：alpha = 1/3），與各策略一致；DMI 用 talib。
+
+買賣訊號（``trade_signals``，docs/20261205_market_regime_and_or_0050.md 的情境二「買 和/或、賣 或/或」）：
+
+- 買進 = 總分 > +1 且（現貨檔數差 > −5 或 當月 P/C > 100% 且 當月 > 遠月）且 3 日線↑ 且 OSC↑ 且 K > D 且 K↑
+- 賣出 = （總分 < −4 或 現貨檔數差 < −28 或 當月 P/C < 100%）且 3 日線↓ 且 OSC↓ 且 K < D 且 K↓
+- 其餘日子維持前一日狀態（持有／空手）
 """
 
 import pandas as pd
@@ -32,6 +38,13 @@ PCR_NEAR_LONG = 120    # 當月 > 此值且 > 遠月，+1
 PCR_NEAR_SHORT = 90    # 當月 < 此值 −1
 PCR_NEAR_STRONG = 140  # 當月 > 此值，再 +1
 PCR_FAR_SHORT = 100    # 遠月 > 此值且 > 當月，再 −1
+# 買賣規則門檻（情境二）
+SCORE_BUY = 1        # 總分 > 此值，分數維度買進成立
+SCORE_SELL = -4      # 總分 < 此值，分數維度賣出成立
+BREADTH_BUY = -5     # 現貨檔數差 > 此值，現貨維度買進成立
+BREADTH_SELL = -28   # 現貨檔數差 < 此值，現貨維度賣出成立
+PCR_TRADE = 100      # 當月 P/C（%）：> 此值且 > 遠月為買進成立、< 此值為賣出成立
+MA3_WINDOW = 3       # 技術面的短均線
 DIRECTION_TOL = 1e-9  # 上升／下降判斷的相對容忍值：浮點運算（rolling mean 滑動累加、EMA 遞迴）殘留 1e-13 等級誤差，
                       # 變動未超過 「值與基準值取較大者」× 1e-9 者視為持平（均線基準值為自身、DIF/DEA 為指數、K/D 為 100），
                       # 與策略 direction_tol 相同
@@ -182,9 +195,10 @@ def compute_components(ohlc: pd.DataFrame, dmi_hi: int, dmi_mid: int, dmi_lo: in
 
     ``pcr`` 為 ``txo_put_call_ratio`` 的輸出（near_pcr、far_pcr），無值的日期選擇權分為 0。
 
-    欄位：close, above_ma5/10/20, k_dir, d_dir, kd_dir, ma_score, plus_di, minus_di, di_score, subtotal,
+    欄位：close, above_ma5/10/20, k, d, k_dir, d_dir, kd_dir, ma_score, plus_di, minus_di, di_score, subtotal,
     dif_dir, dif_score, macd_dir, macd_score,
-    breadth_diff, breadth_score, pcr_near, pcr_far, options_score, total
+    breadth_diff, breadth_score, pcr_near, pcr_far, options_score, total,
+    osc_dir, ma3_dir（技術面用：OSC = DIF − DEA 與 3 日線的方向，不計分）
     """
     from talib import abstract
     from strategy_class.taiwan_kd import taiwan_kd_fast
@@ -207,8 +221,10 @@ def compute_components(ohlc: pd.DataFrame, dmi_hi: int, dmi_mid: int, dmi_lo: in
       + (minus_di < dmi_lo).astype(int)                             *  2
     )
 
-    dif, dea, _ = taiwan_macd(*frames, fastperiod=12, slowperiod=26, signalperiod=9)
+    dif, dea, osc = taiwan_macd(*frames, fastperiod=12, slowperiod=26, signalperiod=9)
     dif_dir, macd_dir = _direction(dif['idx'], scale=close), _direction(dea['idx'], scale=close)
+    osc_dir = _direction(osc['idx'], scale=close)
+    ma3_dir = _direction(close.rolling(MA3_WINDOW).mean())
 
     K, D = taiwan_kd_fast(*frames, fastk_period=9, alpha=1 / 3, verbose=False)
     k_dir, d_dir = _direction(K['idx'], scale=100.0), _direction(D['idx'], scale=100.0)
@@ -245,7 +261,7 @@ def compute_components(ohlc: pd.DataFrame, dmi_hi: int, dmi_mid: int, dmi_lo: in
     return pd.DataFrame({
         'close': close,
         'above_ma5': a5, 'above_ma10': a10, 'above_ma20': a20,
-        'k_dir': k_dir, 'd_dir': d_dir, 'kd_dir': kd_dir, 'ma_score': m_score,
+        'k': K['idx'], 'd': D['idx'], 'k_dir': k_dir, 'd_dir': d_dir, 'kd_dir': kd_dir, 'ma_score': m_score,
         'plus_di': plus_di, 'minus_di': minus_di, 'di_score': di_score,
         'subtotal': subtotal,
         'dif_dir': dif_dir, 'dif_score': dif_score,
@@ -253,6 +269,7 @@ def compute_components(ohlc: pd.DataFrame, dmi_hi: int, dmi_mid: int, dmi_lo: in
         'breadth_diff': b_diff, 'breadth_score': b_score,
         'pcr_near': near, 'pcr_far': far, 'options_score': o_score,
         'total': total,
+        'osc_dir': osc_dir, 'ma3_dir': ma3_dir,
     })
 
 
@@ -299,3 +316,68 @@ def options_score(near_pcr: pd.Series, far_pcr: pd.Series) -> pd.Series:
         + (near_pcr > PCR_NEAR_STRONG).astype(int)
         - ((far_pcr > PCR_FAR_SHORT) & (far_pcr > near_pcr)).astype(int)
     )
+
+
+# ── 買賣訊號：情境二「買 和/或、賣 或/或」 ─────────────────────────────────────
+
+def trade_signals(comp: pd.DataFrame) -> pd.DataFrame:
+    """由 ``compute_components`` 的輸出算每日買賣條件與持有狀態。
+
+    三個維度各自判斷買進／賣出是否成立（無值視為不成立）：
+
+    - 分數：總分 > SCORE_BUY 買、< SCORE_SELL 賣
+    - 現貨：檔數差 > BREADTH_BUY 買、< BREADTH_SELL 賣
+    - 選擇權：當月 P/C > PCR_TRADE 且 當月 > 遠月 買、當月 < PCR_TRADE 賣
+
+    技術面：3 日線↑ 且 OSC↑ 且 K > D 且 K↑ 為向上（tech = +1）；3 日線↓ 且 OSC↓ 且 K < D 且 K↓ 為向下（−1）；其餘 0。
+
+    - 買進 = 分數買 且（現貨買 或 選擇權買）且 技術面向上
+    - 賣出 = （分數賣 或 現貨賣 或 選擇權賣）且 技術面向下
+    - holding：買進日起為 1、賣出日起為 0，其餘沿用前一日；現貨檔數差尚無值的日期（名單未開始）不判定，為 NaN
+    - entry／exit：狀態由空手翻成持有／由持有翻成空手的那一天（連續成立的買進／賣出條件只有第一天算）
+
+    回傳欄位：score_buy, score_sell, breadth_buy, breadth_sell, options_buy, options_sell,
+    kd_dir_tech（K > D 且 K↑ 為 +1、K < D 且 K↓ 為 −1）, tech, buy, sell, holding, entry, exit
+    """
+    total, bdiff = comp['total'], comp['breadth_diff']
+    near, far = comp['pcr_near'], comp['pcr_far']
+
+    def _b(cond: pd.Series) -> pd.Series:
+        return cond.fillna(False).astype(bool)
+
+    score_buy, score_sell = total > SCORE_BUY, total < SCORE_SELL
+    breadth_buy, breadth_sell = _b(bdiff > BREADTH_BUY), _b(bdiff < BREADTH_SELL)
+    options_buy, options_sell = _b((near > PCR_TRADE) & (near > far)), _b(near < PCR_TRADE)
+
+    k_dir, k_above = comp['k_dir'], comp['k'] > comp['d']
+    kd_tech = ((k_above) & (k_dir == 1)).astype(int) - ((~k_above) & (k_dir == -1)).astype(int)
+    up = (comp['ma3_dir'] == 1) & (comp['osc_dir'] == 1) & (kd_tech == 1)
+    down = (comp['ma3_dir'] == -1) & (comp['osc_dir'] == -1) & (kd_tech == -1)
+    tech = up.astype(int) - down.astype(int)
+
+    buy = score_buy & (breadth_buy | options_buy) & up
+    sell = (score_sell | breadth_sell | options_sell) & down
+
+    holding = pd.Series(float('nan'), index=comp.index)
+    holding[buy] = 1.0
+    holding[sell] = 0.0
+    # 與回測一樣從現貨檔數差有值的第一天空手起算；之前的日子不判定（儀表板只算最近一年多的檔數差）
+    first_valid = bdiff.first_valid_index()
+    if first_valid is not None:
+        holding.loc[holding.index < first_valid] = float('nan')
+        holding = holding.ffill()
+        holding.loc[first_valid:] = holding.loc[first_valid:].fillna(0.0)
+    else:
+        holding = holding.ffill().fillna(0.0)
+    # 進場日／出場日：狀態實際翻轉的那一天（已持有時再出現買進條件不算進場）
+    prev = holding.shift(1)
+    entry = (holding == 1.0) & (prev != 1.0)
+    exit_ = (holding == 0.0) & (prev == 1.0)
+
+    return pd.DataFrame({
+        'score_buy': score_buy, 'score_sell': score_sell,
+        'breadth_buy': breadth_buy, 'breadth_sell': breadth_sell,
+        'options_buy': options_buy, 'options_sell': options_sell,
+        'kd_dir_tech': kd_tech, 'tech': tech,
+        'buy': buy, 'sell': sell, 'holding': holding, 'entry': entry, 'exit': exit_,
+    })
