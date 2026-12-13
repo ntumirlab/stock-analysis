@@ -395,7 +395,7 @@ def _detail_table(comp: pd.DataFrame, market: str) -> dash_table.DataTable:
 
 _ROW_HEIGHTS = [0.40, 0.16, 0.14, 0.16, 0.14]
 _PANEL_TITLES = (
-    '{title}（底色 = 持有期間；▲ 買進成交日、▼ 賣出成交日，為前一日收盤訊號的次一交易日）',
+    '{title}（▲ 買進訊號日、▼ 賣出訊號日，次一交易日成交；底色 = 持有期間，從買進成交日到賣出成交日）',
     f'分數（買 > {_signed(SCORE_BUY)}、賣 < {_signed(SCORE_SELL)}）',
     f'現貨檔數差（買 > {_signed(BREADTH_BUY)}、賣 < {_signed(BREADTH_SELL)}）',
     f'選擇權未平倉 P/C（買：當月 > {PCR_TRADE}% 且 當月 > 遠月、賣：當月 < {PCR_TRADE}%）',
@@ -459,16 +459,16 @@ def _figure(ohlc_df: pd.DataFrame, comp: pd.DataFrame, sig: pd.DataFrame, title:
         showlegend=False,
     ), row=1, col=1)
     pad = (ohlc_df['high'] - ohlc_df['low']).mean() * 0.8
-    buy_days, sell_days = sig.index[sig['entry_day']], sig.index[sig['exit_day']]
+    buy_days, sell_days = sig.index[sig['entry']], sig.index[sig['exit']]  # 訊號日，與明細表的訊號欄一致
     fig.add_trace(go.Scatter(
         x=buy_days, y=ohlc_df.loc[buy_days, 'low'] - pad, mode='markers', name='買進訊號',
         marker=dict(symbol='triangle-up', size=12, color=_C['buy'], line=dict(width=1, color='white')),
-        hovertemplate='🔴 買進成交<extra></extra>', showlegend=False,
+        hovertemplate='🔴 買進訊號（次日成交）<extra></extra>', showlegend=False,
     ), row=1, col=1)
     fig.add_trace(go.Scatter(
         x=sell_days, y=ohlc_df.loc[sell_days, 'high'] + pad, mode='markers', name='賣出訊號',
         marker=dict(symbol='triangle-down', size=12, color=_C['sell'], line=dict(width=1, color='white')),
-        hovertemplate='🟢 賣出成交<extra></extra>', showlegend=False,
+        hovertemplate='🟢 賣出訊號（次日成交）<extra></extra>', showlegend=False,
     ), row=1, col=1)
 
     # Row 2: 分數柱（hover 顯示各項分數）
