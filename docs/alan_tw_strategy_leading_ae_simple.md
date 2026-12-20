@@ -3,6 +3,7 @@
 - **類別**：`AlanTWStrategyLeadingAESimple`
 - **檔案**：`strategy_class/alan_tw_strategy_leading_ae_simple.py`
 - **子策略**：A'、E'，買入訊號取兩者聯集
+- **對應完整出場版**：`AlanTWStrategyLeadingAEFull`（`docs/alan_tw_strategy_leading_ae_full.md`），進場條件完全相同，僅出場不同
 - **關聯**：籌碼面＋基本面的配對沿用「領先潛力族群」儀表板的條件 2／3
   （`alan_dashboard/pages/leading_sector.py`），技術面採 A、E 模型的完整條件，
   創新高改為 480 日**盤中最高價** × 92%（與儀表板條件 1 相同門檻）。

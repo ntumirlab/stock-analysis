@@ -27,6 +27,8 @@ STRATEGIES = [
     ('alan_tw_strategy_ace_simple.md', 'alan_tw_strategy_ace_simple.py', 'AlanTWStrategyACESimple'),
     ('alan_tw_strategy_efg_not_start.md', 'alan_tw_strategy_efg_not_start.py',
      'AlanTWStrategyEFGNotStart'),
+    ('alan_tw_strategy_leading_ae_full.md', 'alan_tw_strategy_leading_ae_full.py',
+     'AlanTWStrategyLeadingAEFull'),
     ('alan_tw_strategy_leading_ae_simple.md', 'alan_tw_strategy_leading_ae_simple.py',
      'AlanTWStrategyLeadingAESimple'),
 ]
@@ -38,6 +40,7 @@ CLASS_FILES = {
     'AlanTWStrategyEFG95Full': 'alan_tw_strategy_efg95_full.py',
     'AlanTWStrategyACESimple': 'alan_tw_strategy_ace_simple.py',
     'AlanTWStrategyEFGNotStart': 'alan_tw_strategy_efg_not_start.py',
+    'AlanTWStrategyLeadingAEFull': 'alan_tw_strategy_leading_ae_full.py',
     'AlanTWStrategyLeadingAESimple': 'alan_tw_strategy_leading_ae_simple.py',
 }
 
@@ -283,10 +286,64 @@ def test_combo_doc_matches_code(combo_cls, expected_sell, md_file, py_file):
     assert not missing, f'{md_file} 與程式碼不符：\n  - ' + '\n  - '.join(missing)
 
 
-def test_leading_ae_new_high_threshold():
-    """領先潛力族群策略的創新高門檻 92% 須與儀表板（leading_sector.py 的 _NEW_HIGH_PCT）一致，
-    且兩個子策略都以 480 日盤中最高價為基準"""
-    configs, attrs = _collect('alan_tw_strategy_leading_ae_simple.py', 'AlanTWStrategyLeadingAESimple')
+@pytest.mark.parametrize('combo_cls,expected_sell,md_file,py_file', [
+    ('AlanTWStrategyEFG95ACELeadingAEFull', 'full',
+     'alan_tw_strategy_efg95_ace_leading_ae_full.md', 'alan_tw_strategy_efg95_ace_leading_ae_full.py'),
+    ('AlanTWStrategyEFG95ACELeadingAESimple', 'simple',
+     'alan_tw_strategy_efg95_ace_leading_ae_simple.md', 'alan_tw_strategy_efg95_ace_leading_ae_simple.py'),
+])
+def test_three_way_combo_doc_matches_code(combo_cls, expected_sell, md_file, py_file):
+    """三分量聯集（EFG95% + ACE + 領先AE92%）：分量名稱、出場型別須與文件一致"""
+    md = _norm(_read(os.path.join(DOCS_DIR, md_file)))
+
+    classes = _parse_classes(py_file)
+    combo = classes[combo_cls]
+    component_names = []
+    for stmt in combo.body:
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.targets[0], ast.Name) \
+                and stmt.targets[0].id == 'COMPONENTS':
+            component_names = [e.id for e in stmt.value.elts]
+    assert component_names, f'{combo_cls} COMPONENTS 未定義'
+    assert len(component_names) == 3, f'{combo_cls} 應為三分量聯集，實際 {component_names}'
+
+    # 私有 ACE 分量（如 _ACE_A90C90Full）定義在 ace 組合檔內，依出場型別對應
+    ace_component_file = {
+        'full': 'alan_tw_strategy_efg95_ace_full.py',
+        'simple': 'alan_tw_strategy_efg95_ace_simple.py',
+    }[expected_sell]
+
+    missing = []
+    sell_types = set()
+    for comp in component_names:
+        if comp not in md.replace('`', ''):
+            missing.append(f'分量類別 {comp} 未出現')
+        if comp in classes:                       # 定義在本檔內的分量
+            attrs = _class_attrs(classes[comp])
+            sell_types.add(attrs.get('sell_type'))
+        elif comp in CLASS_FILES:                 # 獨立檔案的策略
+            _, attrs = _collect(CLASS_FILES[comp], comp, need_configs=False)
+            sell_types.add(attrs.get('sell_type'))
+        else:                                      # ace 組合檔內的私有分量
+            attrs = _class_attrs(_parse_classes(ace_component_file)[comp])
+            sell_types.add(attrs.get('sell_type'))
+
+    if sell_types != {expected_sell}:
+        missing.append(f'{combo_cls} 三分量 sell_type 應皆為 {expected_sell}，實際 {sell_types}')
+    label = '完整出場' if expected_sell == 'full' else '簡單出場'
+    if label not in md:
+        missing.append(f'md 未提及 {combo_cls} 的{label}')
+
+    assert not missing, f'{md_file} 與程式碼不符：\n  - ' + '\n  - '.join(missing)
+
+
+@pytest.mark.parametrize('py_file,cls_name', [
+    ('alan_tw_strategy_leading_ae_simple.py', 'AlanTWStrategyLeadingAESimple'),
+    ('alan_tw_strategy_leading_ae_full.py', 'AlanTWStrategyLeadingAEFull'),
+])
+def test_leading_ae_new_high_threshold(py_file, cls_name):
+    """領先潛力族群策略（簡單／完整出場皆同）的創新高門檻 92% 須與儀表板
+    （leading_sector.py 的 _NEW_HIGH_PCT）一致，且兩個子策略都以 480 日盤中最高價為基準"""
+    configs, attrs = _collect(py_file, cls_name)
     assert attrs['new_high_pct'] == 0.92
     for cfg in configs:
         assert cfg['new_high_pct'] == 0.92, f"子策略{cfg['name']} 的 new_high_pct"
