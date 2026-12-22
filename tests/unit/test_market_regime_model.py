@@ -6,7 +6,7 @@
 import numpy as np
 import pandas as pd
 
-from alan_dashboard.market_regime_model import (
+from strategy_class.market_regime_model import (
     _direction,
     breadth_score, listed_common_stocks, ma_direction_breadth, ma_score, review_schedule, top_n_membership,
     options_score, trade_signals, txo_put_call_ratio,

@@ -6,7 +6,7 @@
 與分數明細（S4 各條件的數值與計分）。預設顯示最近 2 個月，可切換時間範圍（最長 1 年）。
 
 買賣規則為 docs/20261205_market_regime_and_or_0050.md 的情境二（買 和/或、賣 或/或），門檻固定；
-評分與訊號邏輯見 alan_dashboard/market_regime_model.py。
+評分與訊號邏輯見 strategy_class/market_regime_model.py（與 0050 進出場策略共用）。
 資料與分數於啟動時計算一次並快取於伺服器記憶體（見 alan_dashboard/cache.py），
 每次請求只回傳選定期間的圖表與明細。
 """
@@ -23,7 +23,7 @@ import pandas as pd
 from finlab import data
 
 from alan_dashboard.cache import PageCache, REFRESH_LABEL
-from alan_dashboard.market_regime_model import (
+from strategy_class.market_regime_model import (
     BREADTH_BUY, BREADTH_SELL, BREADTH_THRESHOLD, PCR_FAR_SHORT, PCR_NEAR_LONG, PCR_NEAR_SHORT, PCR_NEAR_STRONG,
     PCR_TRADE, SCORE_BUY, SCORE_SELL, TOP_N,
     compute_components, listed_common_stocks, ma_direction_breadth, top_n_membership, trade_signals,
