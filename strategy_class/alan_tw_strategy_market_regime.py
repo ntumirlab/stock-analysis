@@ -44,7 +44,17 @@ class AlanTWStrategyMarketRegime:
 
     def _load_data(self):
         adj = {k: data.get(f'etl:adj_{k}') for k in ('open', 'high', 'low', 'close')}
-        ohlc = pd.DataFrame({k: v[self.TICKER] for k, v in adj.items()}).dropna()
+        # 以全市場 adj_close 最新一筆的日期當「最新交易日」基準：0050 自己的 OHLC 若那天缺值，
+        # 直接 .dropna() 會悄悄退回前一個完整的日子，讓下面的新鮮度檢查形同虛設
+        # （檢查的對象本身就是舊資料），所以先對齊這個基準檢查完整性，缺值就中止。
+        latest = adj['close'].index[-1]
+        ohlc = pd.DataFrame({k: v[self.TICKER] for k, v in adj.items()})
+        if ohlc.reindex([latest]).isna().any(axis=None):
+            raise RuntimeError(
+                f"{latest.date()}（全市場最新資料日）的 0050 OHLC 尚未更新完整，"
+                "暫停產生訊號以避免用舊資料下單"
+            )
+        ohlc = ohlc.dropna()
 
         universe = listed_common_stocks(data.get('security_categories'))
         membership = top_n_membership(data.get('etl:market_value'), universe, n=TOP_N)
