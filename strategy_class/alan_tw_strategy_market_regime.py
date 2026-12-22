@@ -56,8 +56,19 @@ class AlanTWStrategyMarketRegime:
             )
         ohlc = ohlc.dropna()
 
+        # top_n_membership 用市值資料自己的日期索引算季度審核時程：市值資料若落後，
+        # 審核的生效日還沒出現在它的索引裡，那次審核會被整個跳過、現貨名單停在上一季，
+        # 算出來的現貨檔數差不是 NaN（不會被上面的新鮮度檢查擋下來），只是用了舊名單，
+        # 所以另外檢查市值資料本身是否跟得上最新交易日。
+        market_value = data.get('etl:market_value')
+        if market_value.index[-1] < latest:
+            raise RuntimeError(
+                f"{latest.date()}（全市場最新資料日）的市值資料（etl:market_value）落後到 "
+                f"{market_value.index[-1].date()}，季度審核可能被跳過，暫停產生訊號"
+            )
+
         universe = listed_common_stocks(data.get('security_categories'))
-        membership = top_n_membership(data.get('etl:market_value'), universe, n=TOP_N)
+        membership = top_n_membership(market_value, universe, n=TOP_N)
         breadth = ma_direction_breadth(adj['close'], membership)
 
         pcr = txo_put_call_ratio(data.get('tw_taifex_option_liquidity').query("symbol == 'TXO'"))
