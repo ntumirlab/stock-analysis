@@ -8,8 +8,8 @@ Alan TW Strategy Market Regime
 與儀表板共用，技術面為 3 日線／OSC／KD 同向。
 門檻常數見該模組的 SCORE_BUY/SCORE_SELL/BREADTH_BUY/BREADTH_SELL/PCR_TRADE。
 
-訊號為收盤資料，次一交易日收盤成交（AdjustTWMarketInfo），與其他 Alan 策略一致；
-單一標的 100% 部位，不設單檔上限。回測驗證見 toy_example/test_alan_market_regime_etf.py
+訊號為收盤資料，次一交易日進場／出場，成交價為還原股價前一日收盤（AdjustTWMarketInfo），
+與其他 Alan 策略一致；單一標的 100% 部位，不設單檔上限。回測驗證見 toy_example/test_alan_market_regime_etf.py
 與 docs/20260926_market_regime_etf_backtest.md、docs/20261205_market_regime_and_or_0050.md。
 """
 
