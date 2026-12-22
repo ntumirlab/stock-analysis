@@ -1,7 +1,8 @@
 """
 多空轉折模型：評分邏輯
 ======================
-純計算模組，不含 Dash 與 FinLab 載入，供 ``alan_dashboard/pages/market_regime.py`` 使用，
+純計算模組，不含 Dash 與 FinLab 載入，供 ``alan_dashboard/pages/market_regime.py``（顯示）
+與 ``strategy_class/alan_tw_strategy_market_regime.py``（0050 進出場策略）共用，
 也讓 ``tests/unit`` 可以在沒有 finlab 的環境測試市值前 150 檔與現貨檔數差的邏輯
 （talib 只在 ``compute_components`` 內延遲 import）。
 
@@ -201,8 +202,8 @@ def compute_components(ohlc: pd.DataFrame, dmi_hi: int, dmi_mid: int, dmi_lo: in
     osc_dir, ma3_dir（技術面用：OSC = DIF − DEA 與 3 日線的方向，不計分）
     """
     from talib import abstract
-    from strategy_class.taiwan_kd import taiwan_kd_fast
-    from strategy_class.taiwan_macd import taiwan_macd
+    from .taiwan_kd import taiwan_kd_fast
+    from .taiwan_macd import taiwan_macd
 
     close, high, low = ohlc['close'], ohlc['high'], ohlc['low']
     # 自訂指標吃「欄為股票」的 DataFrame，指數以單欄 DataFrame 傳入

@@ -28,6 +28,7 @@ BACKTEST_STRATEGIES = {
     'AlanTWStrategyEFG95ACELeadingAESimple': ('strategy_class.alan_tw_strategy_efg95_ace_leading_ae_simple', 'AlanTWStrategyEFG95ACELeadingAESimple'),
     'AlanTWStrategyEFG95ACELeadingAEFull': ('strategy_class.alan_tw_strategy_efg95_ace_leading_ae_full', 'AlanTWStrategyEFG95ACELeadingAEFull'),
     'RAndDManagementStrategy': ('strategy_class.r_and_d_management_strategy', 'RAndDManagementStrategy'),
+    'AlanTWStrategyMarketRegime': ('strategy_class.alan_tw_strategy_market_regime', 'AlanTWStrategyMarketRegime'),
     'GoldenAITWStrategyWeekly': ('strategy_class.golden_ai_tw_strategy_weekly', 'GoldenAITWStrategyWeekly'),
     'GoldenAITWStrategyMonthly': ('strategy_class.golden_ai_tw_strategy_monthly', 'GoldenAITWStrategyMonthly'),
     'GoldenAITWStrategyWeekly4W': ('strategy_class.golden_ai_tw_strategy_weekly_4w', 'GoldenAITWStrategyWeekly4W'),

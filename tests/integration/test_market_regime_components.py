@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from alan_dashboard.market_regime_model import breadth_score, compute_components, options_score
+from strategy_class.market_regime_model import breadth_score, compute_components, options_score
 
 
 def test_compute_components_total_range_and_breadth_added_last():

@@ -12,7 +12,8 @@
 以均線條件式 **S4 分數**（範圍 −11 ~ +11）衡量大盤多空，
 由「均線分數（±1 需 KD 同向確認）+ DMI 分數」為主體，再依動能指標（MACD）微調，最後加上現貨分數與選擇權分數。
 分數只是四個維度之一，買賣還要看現貨、選擇權與技術面（見「買賣訊號」）。
-評分與買賣邏輯在 `alan_dashboard/market_regime_model.py`。
+評分與買賣邏輯在 `strategy_class/market_regime_model.py`（與 0050 進出場策略 `AlanTWStrategyMarketRegime` 共用，見
+`strategy_class/alan_tw_strategy_market_regime.py`）。
 
 ### 資料來源
 

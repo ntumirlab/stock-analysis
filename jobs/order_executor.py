@@ -35,6 +35,7 @@ ORDERABLE_STRATEGIES = {
     'AlanTWStrategyEFG95ACEFull': ('strategy_class.alan_tw_strategy_efg95_ace_full', 'AlanTWStrategyEFG95ACEFull'),
     'AlanTWStrategyEFG95ACESimple': ('strategy_class.alan_tw_strategy_efg95_ace_simple', 'AlanTWStrategyEFG95ACESimple'),
     'RAndDManagementStrategy': ('strategy_class.r_and_d_management_strategy', 'RAndDManagementStrategy'),
+    'AlanTWStrategyMarketRegime': ('strategy_class.alan_tw_strategy_market_regime', 'AlanTWStrategyMarketRegime'),
 }
 
 class OrderExecutor:
