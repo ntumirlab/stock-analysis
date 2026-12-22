@@ -53,11 +53,35 @@ class AlanTWStrategyMarketRegime:
         pcr = txo_put_call_ratio(data.get('tw_taifex_option_liquidity').query("symbol == 'TXO'"))
         return ohlc, breadth, pcr
 
+    def _check_latest_session_complete(self, ohlc, breadth, pcr):
+        """確保最新交易日（= 今天）的現貨檔數差與選擇權 P/C 都已更新，否則中止。
+
+        這兩項缺值在回測的歷史期間是正常的（現貨名單從 2007 年第一次審核才開始、
+        選擇權 P/C 從 2025-09-25 才有資料，見 market_regime_model），
+        compute_components／trade_signals 把缺值當 0 分、不影響已經發生的歷史訊號。
+        但最新一個交易日理論上兩者都該有值；若還是缺值，通常是上游資料源落後（例如
+        選擇權未沖銷部位還沒更新），這時把分數當 0 算等於悄悄稀釋掉該維度（可能原本
+        該是負分、足以擋掉買進），拿去同步實倉會下錯單，所以直接中止、不產生訊號。
+        """
+        last = ohlc.index[-1]
+        missing = []
+        if pd.isna(breadth.reindex([last]).iloc[0]):
+            missing.append('現貨檔數差（成分股或市值資料未更新）')
+        near, far = pcr['near_pcr'].reindex([last]).iloc[0], pcr['far_pcr'].reindex([last]).iloc[0]
+        if pd.isna(near) or pd.isna(far):
+            missing.append('選擇權 P/C（台指選擇權未沖銷部位未更新）')
+        if missing:
+            raise RuntimeError(
+                f"{last.date()}（最新交易日）的{'、'.join(missing)}尚未更新，"
+                "暫停產生訊號以避免用不完整資料下單"
+            )
+
     def run_strategy(self):
         """執行策略回測／算出目前部位，回傳 finlab 回測報告物件。"""
         print(f"🚀 開始運行策略 {self.get_strategy_name()}...")
 
         ohlc, breadth, pcr = self._load_data()
+        self._check_latest_session_complete(ohlc, breadth, pcr)
         self.components = compute_components(ohlc, *self.DMI, breadth_diff=breadth, pcr=pcr)
         self.signals = trade_signals(self.components)
 
