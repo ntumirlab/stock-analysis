@@ -11,8 +11,7 @@ TZ=Asia/Taipei
 # 每天 20:30 - 抓取當日持股和帳戶資訊
 30 20 * * * cd /app && /opt/conda/envs/stock-analysis/bin/python -m jobs.scheduler --user_name=kiri --broker_name=shioaji >> /app/logs/fetch.log 2>&1
 
-# 每天 21:47 - 執行回測（Alan 七模型 + 領先潛力族群92%（簡單/完整出場）+ 兩者聯集
-# + PeterWu + 多空轉折模型，每 3 分鐘一支）
+# 每天 21:47 - 執行回測（字母模型*4 + 未發動*1 + 領顯*2 + 聯二*2 + 聯三*2 + Peter*1 + 轉折*1，每 3 分鐘一支）
 47 21 * * * cd /app && /opt/conda/envs/stock-analysis/bin/python -m jobs.backtest_executor --strategy_class_name=AlanTWStrategyEFGSimple >> /app/logs/backtest.log 2>&1
 50 21 * * * cd /app && /opt/conda/envs/stock-analysis/bin/python -m jobs.backtest_executor --strategy_class_name=AlanTWStrategyEFG95Simple >> /app/logs/backtest.log 2>&1
 53 21 * * * cd /app && /opt/conda/envs/stock-analysis/bin/python -m jobs.backtest_executor --strategy_class_name=AlanTWStrategyEFG95Full >> /app/logs/backtest.log 2>&1
